@@ -71,3 +71,5 @@ CI 见 `.github/workflows/android.yml`：push `v*` tag 或手动触发，构建 
 ## 许可
 
 GPLv3。分发 APK 时请同时公开对应源码，并保留上游版权声明。
+
+> 说明：上游源码不包含 `app/libs/lib-mpvplayer-release.aar` 与 `lib-decoder-ffmpeg-release.aar`（被 `.gitignore` 排除）。本 fork 的 CI 在没有这两个文件时会跳过 MPV 校验并以 ExoPlayer 构建；需要 MPV 硬解时，把两个 AAR 放到 `app/libs/` 再构建。
