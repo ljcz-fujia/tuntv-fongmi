@@ -64,10 +64,14 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build leanback release
-        run: ./gradlew assembleLeanbackRelease --no-daemon --stacktrace
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleLeanbackRelease --no-daemon --stacktrace
 
       - name: Unit tests
-        run: ./gradlew testLeanbackDebugUnitTest --no-daemon --stacktrace
+        run: |
+          chmod +x gradlew
+          ./gradlew testLeanbackDebugUnitTest --no-daemon --stacktrace
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
