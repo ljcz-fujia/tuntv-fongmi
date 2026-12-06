@@ -23,10 +23,15 @@ jobs:
           java-version: "21"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Accept Android licenses
-        run: yes | sdkmanager --licenses > /dev/null 2>&1 || true
+        run: |
+          set -e
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -1 || true)"
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          fi
+          echo "Using SDK at $SDK_ROOT"
 
       - name: Prepare signing and local.properties
         env:
@@ -60,6 +65,9 @@ jobs:
 
       - name: Build leanback release
         run: ./gradlew assembleLeanbackRelease --no-daemon --stacktrace
+
+      - name: Unit tests
+        run: ./gradlew testLeanbackDebugUnitTest --no-daemon --stacktrace
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
