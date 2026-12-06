@@ -10,9 +10,7 @@ import androidx.media3.common.Player;
 import androidx.media3.common.Timeline;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
-import androidx.media3.common.audio.AudioPcmSource;
 import androidx.media3.common.audio.PlaybackPcmCapture;
-import androidx.media3.common.audio.TimedPcmBuffer;
 
 import com.fongmi.android.tv.R;
 
@@ -289,13 +287,13 @@ public final class AudioSubtitleTranslation implements Player.Listener {
         }
         lastGeneration = stream.generation();
         blockedGeneration = null;
-        TimedPcmBuffer queue = stream.queue();
+        TranslationPcmBuffer queue = stream.queue();
         if (session != null && sessionStream != stream) resetSession("pcm_stream");
         if (queue.token != captureToken) return false;
         return session != null || openSession(stream, queue);
     }
 
-    private boolean openSession(AudioPcmSource.Stream stream, TimedPcmBuffer queue) {
+    private boolean openSession(AudioPcmSource.Stream stream, TranslationPcmBuffer queue) {
         AudioTranslationService.Selection current = Objects.requireNonNull(selection);
         if (requiresSourceLanguage() && !current.service().sourceLanguages().contains(current.sourceLanguage())) {
             failPlayback(R.string.audio_translation_language_missing, "language");

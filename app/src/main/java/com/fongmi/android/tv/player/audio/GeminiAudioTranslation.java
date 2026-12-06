@@ -5,7 +5,6 @@ import androidx.annotation.Nullable;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -18,6 +17,7 @@ final class GeminiAudioTranslation implements AudioTranslationProtocol {
     private static final String URL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
     private final String key;
     private final String targetLanguage;
+    private volatile String resumeHandle = "";
 
     GeminiAudioTranslation(String key, String targetLanguage) {
         this.key = key;
@@ -50,11 +50,6 @@ final class GeminiAudioTranslation implements AudioTranslationProtocol {
 
     @Override
     public boolean start(WebSocket socket) {
-        return resume(socket, "");
-    }
-
-    @Override
-    public boolean resume(WebSocket socket, String handle) {
         var translation = Map.of("targetLanguageCode", targetLanguage, "echoTargetLanguage", true);
         var generation = Map.of("responseModalities", List.of("AUDIO"), "translationConfig", translation);
         var setup = Map.of(
@@ -62,8 +57,13 @@ final class GeminiAudioTranslation implements AudioTranslationProtocol {
                 "outputAudioTranscription", Map.of(),
                 "generationConfig", generation,
                 "contextWindowCompression", Map.of("slidingWindow", Map.of()),
-                "sessionResumption", handle.isEmpty() ? Map.of() : Map.of("handle", handle));
+                "sessionResumption", sessionResumption());
         return socket.send(TranslationMessages.encode(Map.of("setup", setup)));
+    }
+
+    private Map<String, String> sessionResumption() {
+        String handle = resumeHandle;
+        return handle.isEmpty() ? Map.of() : Map.of("handle", handle);
     }
 
     @Override
@@ -82,16 +82,20 @@ final class GeminiAudioTranslation implements AudioTranslationProtocol {
     public Event read(String message) {
         JsonObject response = JsonParser.parseString(message).getAsJsonObject();
         if (response.has("setupComplete")) return new Event(Type.READY);
-        JsonObject goAway = TranslationMessages.object(response, "goAway");
-        if (goAway != null) return Event.goAway(Math.max(0, Duration.parse("PT" + TranslationMessages.text(goAway, "timeLeft")).toMillis()));
+        if (response.has("goAway")) return new Event(Type.RECONNECT);
         JsonObject error = TranslationMessages.object(response, "error");
         if (error != null) {
             int status = TranslationMessages.number(error, "code", 0);
             return new Event(TranslationMessages.error(status), status);
         }
-        JsonObject resumption = TranslationMessages.object(response, "sessionResumptionUpdate");
-        if (resumption != null) return new Event(Type.RESUMPTION, flag(resumption, "resumable") ? TranslationMessages.text(resumption, "newHandle") : "");
+        updateResumption(TranslationMessages.object(response, "sessionResumptionUpdate"));
         return readServerContent(TranslationMessages.object(response, "serverContent"));
+    }
+
+    private void updateResumption(@Nullable JsonObject update) {
+        if (update == null || !flag(update, "resumable")) return;
+        String handle = TranslationMessages.text(update, "newHandle");
+        if (!handle.isEmpty()) resumeHandle = handle;
     }
 
     @Nullable

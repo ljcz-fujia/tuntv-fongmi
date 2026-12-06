@@ -6,6 +6,7 @@ import androidx.media3.exoplayer.audio.TeeAudioProcessor;
 
 import com.github.catvod.runtime.SileroRuntime;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
@@ -23,6 +24,7 @@ final class SpeechAudioWindows implements TeeAudioProcessor.AudioBufferSink {
     private static final int OPENING_MIN_MS = 1_600;
     private static final int WINDOW_MIN_MS = 6_000;
 
+    private final File directory;
     private final long clipStartMs;
     private final int coreLimit;
     private final int firstWindow;
@@ -46,9 +48,10 @@ final class SpeechAudioWindows implements TeeAudioProcessor.AudioBufferSink {
     private boolean speech;
     private boolean finished;
 
-    SpeechAudioWindows(long clipStartMs, long startMs, long endMs, long clipEndMs, boolean opening,
+    SpeechAudioWindows(File directory, long clipStartMs, long startMs, long endMs, long clipEndMs, boolean opening,
                        long firstWindowMs, long followingWindowMs, long overlapMs, Scorer scorer,
                        Consumer<Window> ready, Consumer<Exception> failed) {
+        this.directory = directory;
         this.clipStartMs = clipStartMs;
         this.opening = opening;
         this.scorer = scorer;
@@ -122,7 +125,7 @@ final class SpeechAudioWindows implements TeeAudioProcessor.AudioBufferSink {
         Arrays.fill(mono, frameSamples, FRAME_SAMPLES, 0f);
     }
 
-    private void emitReadyWindows(boolean complete) {
+    private void emitReadyWindows(boolean complete) throws IOException {
         while (start < Math.min(samples, coreLimit)) {
             boolean endsInSilence = findQuietBoundary();
             if (isQuietWindow(complete)) {
@@ -146,12 +149,22 @@ final class SpeechAudioWindows implements TeeAudioProcessor.AudioBufferSink {
         return true;
     }
 
-    private void emitWindow(int to) {
+    private void emitWindow(int to) throws IOException {
         SpeechAudioAlignment alignment = SpeechAudioAlignment.from(clipStartMs, probabilities, clipFrom, to);
+        ready.accept(new Window(writeAudio(clipFrom, to), time(start), time(end), time(clipFrom), time(to), alignment));
+    }
+
+    private File writeAudio(int from, int to) throws IOException {
+        File audio = File.createTempFile("audio-subtitle-", ".wav", directory);
         int stride = channels * Short.BYTES;
-        ByteBuffer data = ByteBuffer.wrap(pcm, clipFrom * stride, (to - clipFrom) * stride).slice().asReadOnlyBuffer();
-        var audio = new SpeechAudioFile.Pcm(data, SAMPLE_RATE, channels);
-        ready.accept(new Window(audio, time(start), time(end), time(clipFrom), time(to), alignment));
+        int size = (to - from) * stride;
+        try {
+            SpeechAudioFile.write(audio, ByteBuffer.wrap(pcm, from * stride, size).slice(), SAMPLE_RATE, channels);
+        } catch (IOException | RuntimeException error) {
+            audio.delete();
+            throw error;
+        }
+        return audio;
     }
 
     private boolean findQuietBoundary() {
@@ -202,7 +215,7 @@ final class SpeechAudioWindows implements TeeAudioProcessor.AudioBufferSink {
         float score(float[] samples) throws IOException;
     }
 
-    record Window(@Nullable SpeechAudioFile.Pcm audio, long startMs, long endMs, long clipStartMs, long clipEndMs, @Nullable SpeechAudioAlignment alignment) {
+    record Window(@Nullable File audio, long startMs, long endMs, long clipStartMs, long clipEndMs, @Nullable SpeechAudioAlignment alignment) {
 
         private static Window silence(long startMs, long endMs) {
             return new Window(null, startMs, endMs, startMs, endMs, null);
@@ -210,6 +223,10 @@ final class SpeechAudioWindows implements TeeAudioProcessor.AudioBufferSink {
 
         boolean isSilent() {
             return audio == null;
+        }
+
+        void deleteAudio() {
+            if (audio != null) audio.delete();
         }
     }
 }

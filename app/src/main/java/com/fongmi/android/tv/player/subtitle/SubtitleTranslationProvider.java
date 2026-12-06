@@ -13,11 +13,6 @@ interface SubtitleTranslationProvider {
 
     String translate(String text, String language, TranslationCancellation cancellation) throws IOException;
 
-    @Nullable
-    default Service service() {
-        return null;
-    }
-
     default int batchSize() {
         return 1;
     }
@@ -42,15 +37,5 @@ interface SubtitleTranslationProvider {
     }
 
     final class RateLimitedException extends IOException {
-
-        final boolean retryAfterKnown;
-
-        RateLimitedException() {
-            this(false);
-        }
-
-        RateLimitedException(boolean retryAfterKnown) {
-            this.retryAfterKnown = retryAfterKnown;
-        }
     }
 }

@@ -35,7 +35,6 @@ import com.fongmi.android.tv.player.audio.AudioTranslationService.Route;
 import com.fongmi.android.tv.player.subtitle.SubtitleTranslation;
 import com.fongmi.android.tv.setting.AudioTranslationSetting;
 import com.fongmi.android.tv.setting.SubtitleTranslationSetting;
-import com.fongmi.android.tv.setting.SubtitleTranslationSetting.Service;
 import com.fongmi.android.tv.ui.activity.PlaybackActivity;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
@@ -524,10 +523,10 @@ public final class TrackTranslationDialog {
             if (fromUser) setAudioOffset(offset, Math.round(value));
         });
         View reset = PlaybackDialog.addActionRow(binding.options, activity.getText(R.string.subtitle_offset_reset), view -> setAudioOffset(offset, 0));
-        layoutAudioOffset(offset, reset);
+        alignAudioOffset(offset, reset);
     }
 
-    private static void layoutAudioOffset(ViewSettingSliderBinding offset, View reset) {
+    private static void alignAudioOffset(ViewSettingSliderBinding offset, View reset) {
         int start = reset.getPaddingStart();
         int end = reset.getPaddingEnd();
         View labels = (View) offset.title.getParent();
@@ -538,15 +537,6 @@ public final class TrackTranslationDialog {
         margins.setMarginStart(start - trackInset);
         margins.setMarginEnd(end - trackInset);
         offset.slider.setLayoutParams(margins);
-
-        if (Util.isLeanback()) {
-            ViewGroup.MarginLayoutParams offsetMargins = (ViewGroup.MarginLayoutParams) offset.getRoot().getLayoutParams();
-            offsetMargins.topMargin = reset.getResources().getDimensionPixelSize(R.dimen.playback_dialog_spacing);
-            offset.getRoot().setLayoutParams(offsetMargins);
-            ViewGroup.MarginLayoutParams resetMargins = (ViewGroup.MarginLayoutParams) reset.getLayoutParams();
-            resetMargins.topMargin = 0;
-            reset.setLayoutParams(resetMargins);
-        }
     }
 
     private void setAudioOffset(ViewSettingSliderBinding offset, long valueMs) {
@@ -623,14 +613,14 @@ public final class TrackTranslationDialog {
 
     private void updateTranslationStatus() {
         boolean root = history.isEmpty();
-        bindTranslationStatus(binding, stop, root ? translationStatus() : "", root && playbackState.active(), audioTrack);
+        bindTranslationStatus(binding, stop, root ? translationStatus() : "", root && playbackState.active());
     }
 
-    static void bindTranslationStatus(DialogSubtitleTranslationBinding binding, View stop, String status, boolean active, boolean audioTrack) {
+    static void bindTranslationStatus(DialogSubtitleTranslationBinding binding, View stop, String status, boolean active) {
         boolean restoreFocus = !active && stop.hasFocus();
         if (!TextUtils.equals(binding.description.getText(), status)) binding.description.setText(status);
         binding.description.setVisibility(status.isEmpty() ? View.GONE : View.VISIBLE);
-        updateStopAction(binding, active, audioTrack);
+        updateStopAction(binding, active);
         View first = binding.options.getChildAt(0);
         if (first != null) {
             first.setNextFocusUpId(active ? R.id.stop : View.NO_ID);
@@ -638,33 +628,26 @@ public final class TrackTranslationDialog {
         }
     }
 
-    private static void updateStopAction(DialogSubtitleTranslationBinding binding, boolean active, boolean audioTrack) {
+    private static void updateStopAction(DialogSubtitleTranslationBinding binding, boolean active) {
         int visibility = active ? View.VISIBLE : View.GONE;
         if (binding.statusAction.getVisibility() == visibility) return;
         binding.statusAction.setVisibility(visibility);
         View options = binding.options;
-        boolean spaceActions = active && !(audioTrack && Util.isLeanback());
-        int spacing = spaceActions ? PlaybackDialog.getActionSpacing(options) : options.getResources().getDimensionPixelSize(R.dimen.playback_dialog_spacing);
+        int spacing = active ? PlaybackDialog.getActionSpacing(options) : options.getResources().getDimensionPixelSize(R.dimen.playback_dialog_spacing);
         options.setPaddingRelative(options.getPaddingStart(), spacing, options.getPaddingEnd(), options.getPaddingBottom());
     }
 
     private String translationStatus() {
-        if (audioTrack) return audioTranslationStatus();
-        Service service = player.getActiveSubtitleTranslationService();
+        if (audioTrack) return playbackState.translatingAudio() ? activeTranslationStatus(audioTargetLanguage()) : pageHelp();
         SubtitleTranslation.Progress progress = player.getSubtitleTranslationProgress();
-        if (progress != null) return progressText(progress, service);
-        if (service != null) return activeTranslationStatus(service.label);
+        if (progress != null) return progressText(progress);
+        if (playbackState.liveSubtitles()) return activeTranslationStatus(subtitleTargetLanguage());
         if (playbackState.translatedTrackSelected()) return activity.getString(R.string.translation_showing_translated_track);
         return pageHelp();
     }
 
-    private String audioTranslationStatus() {
-        AudioTranslationService service = player.getActiveAudioTranslationService();
-        return service == null ? pageHelp() : activeTranslationStatus(service.label);
-    }
-
-    private String activeTranslationStatus(@StringRes int serviceLabel) {
-        return activity.getString(R.string.translation_active_source, activity.getString(serviceLabel));
+    private String activeTranslationStatus(String language) {
+        return activity.getString(R.string.translation_active_source, languageName(language));
     }
 
     private String pageHelp() {
@@ -672,10 +655,9 @@ public final class TrackTranslationDialog {
         return help == 0 ? "" : activity.getString(help);
     }
 
-    private String progressText(SubtitleTranslation.Progress progress, @Nullable Service service) {
+    private String progressText(SubtitleTranslation.Progress progress) {
         if (progress.total() < 0) return activity.getString(R.string.content_translation_ocr_progress, progress.completed());
         if (progress.total() == 0) return activity.getString(R.string.content_translation_reading);
-        if (service != null) return activity.getString(R.string.translation_active_progress, activity.getString(service.label), progress.completed(), progress.total());
         return activity.getString(R.string.content_translation_progress, progress.completed(), progress.total());
     }
 

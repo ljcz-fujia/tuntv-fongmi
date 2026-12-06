@@ -11,20 +11,20 @@ import okio.ByteString;
 interface AudioTranslationProtocol {
 
     enum Type {
-        READY, NEW_SEGMENT, APPEND, UPDATE, FINAL, CAPTION, FINISHED, GO_AWAY, RESUMPTION, FAILED, ACCESS, LIMIT
+        READY, NEW_SEGMENT, APPEND, UPDATE, FINAL, CAPTION, FINISHED, RECONNECT, FAILED, ACCESS, LIMIT
     }
 
     record TimedCaption(String id, int startMs, int endMs, String text, boolean complete) {
     }
 
-    record Event(Type type, String text, int code, int sourceEndTimeMs, int streamTimeMs, @Nullable TimedCaption caption, long timeLeftMs) {
+    record Event(Type type, String text, int code, int sourceEndTimeMs, int streamTimeMs, @Nullable TimedCaption caption) {
 
         Event(Type type, String text, int code, int sourceEndTimeMs, int streamTimeMs) {
-            this(type, text, code, sourceEndTimeMs, streamTimeMs, null, 0);
+            this(type, text, code, sourceEndTimeMs, streamTimeMs, null);
         }
 
         Event(TimedCaption caption) {
-            this(Type.CAPTION, caption.text(), 0, caption.endMs(), -1, caption, 0);
+            this(Type.CAPTION, caption.text(), 0, caption.endMs(), -1, caption);
         }
 
         Event(Type type, String text, int code, int sourceEndTimeMs) {
@@ -41,10 +41,6 @@ interface AudioTranslationProtocol {
 
         Event(Type type, int code) {
             this(type, "", code, -1);
-        }
-
-        static Event goAway(long timeLeftMs) {
-            return new Event(Type.GO_AWAY, "", 0, -1, -1, null, timeLeftMs);
         }
     }
 
@@ -65,10 +61,6 @@ interface AudioTranslationProtocol {
     }
 
     boolean start(WebSocket socket) throws IOException;
-
-    default boolean resume(WebSocket socket, String handle) throws IOException {
-        throw new IOException("Session resumption is unsupported");
-    }
 
     boolean sendAudio(WebSocket socket, byte[] pcm) throws IOException;
 

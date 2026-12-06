@@ -58,4 +58,12 @@ public class Migrations {
             database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_Track_key_type_role` ON `Track` (`key`, `type`, `role`)");
         }
     };
+
+    public static final Migration MIGRATION_36_37 = new Migration(36, 37) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("CREATE TABLE IF NOT EXISTS `line_probe` (`siteKey` TEXT NOT NULL, `vodId` TEXT NOT NULL, `flag` TEXT NOT NULL, `episodeKey` TEXT NOT NULL, `titleKey` TEXT, `confidence` INTEGER NOT NULL, `status` INTEGER NOT NULL, `ttfbMs` INTEGER NOT NULL, `bytesPerSec` INTEGER NOT NULL, `ewmaBytesPerSec` INTEGER NOT NULL, `sampleBytes` INTEGER NOT NULL, `testedAt` INTEGER NOT NULL, `note` TEXT, PRIMARY KEY(`siteKey`, `vodId`, `flag`, `episodeKey`))");
+            database.execSQL("CREATE TABLE IF NOT EXISTS `line_blocklist` (`siteKey` TEXT NOT NULL, `vodId` TEXT NOT NULL, `flag` TEXT NOT NULL, `at` INTEGER NOT NULL, `reason` TEXT, PRIMARY KEY(`siteKey`, `vodId`, `flag`))");
+        }
+    };
 }

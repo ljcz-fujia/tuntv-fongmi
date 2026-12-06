@@ -14,14 +14,12 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
-import androidx.media3.common.audio.BufferedPlaybackPcmCapture;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.common.text.SubtitleContent;
 import androidx.media3.common.text.SubtitleOffsets;
 import androidx.media3.common.text.SubtitleSelectionState;
 import androidx.media3.common.util.Consumer;
 import androidx.media3.common.util.NullableType;
-import androidx.media3.exoplayer.text.SubtitleTrackInfo;
 import androidx.media3.mpvplayer.MpvDecoderMode;
 import androidx.media3.mpvplayer.MpvEdl;
 import androidx.media3.mpvplayer.MpvPlayer;
@@ -31,6 +29,7 @@ import androidx.media3.mpvplayer.MpvPlayerConfig;
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.player.audio.AudioSubtitleTranslation;
+import com.fongmi.android.tv.player.audio.PlaybackPcmTap;
 import com.fongmi.android.tv.player.audio.RealtimeAudioTranslation;
 import com.fongmi.android.tv.bean.Sub;
 import com.fongmi.android.tv.player.effect.PlayerEffect;
@@ -83,7 +82,7 @@ public class MpvPlayerEngine implements PlayerEngine, Player.Listener {
         MpvPlayerConfig config = MpvUtil.buildConfig(videoOptions);
         this.configuredMotionFps = videoOptions.motionFps();
         this.player = MpvUtil.buildPlayer(listener, config);
-        this.audioTranslation = new AudioSubtitleTranslation(player, new BufferedPlaybackPcmCapture(player.getPlaybackPcmCapture()), translationSocket, this::getAudioTranslationOutputError);
+        this.audioTranslation = new AudioSubtitleTranslation(player, new PlaybackPcmTap(player.getPlaybackPcmCapture()), translationSocket, this::getAudioTranslationOutputError);
         this.player.addMotionInterpolationListener(motionListener);
         this.scripts = new MpvScriptSession(player, scriptItems);
         this.provider = new MpvErrorMessageProvider();
@@ -304,20 +303,14 @@ public class MpvPlayerEngine implements PlayerEngine, Player.Listener {
         applySecondarySubtitleMode(SubtitleSetting.getSecondaryMode());
     }
 
-    @Nullable
     @Override
-    public SubtitleTrackInfo getSubtitleTrackInfo(TrackSelectionOverride selection) {
-        return player.getSubtitleTrackInfo(selection);
+    public String getCurrentSubtitleText(TrackSelectionOverride selection) {
+        return player.getCurrentSubtitleText(selection);
     }
 
     @Override
-    public SubtitleTrackInfo.LiveOutput getSubtitleLiveOutput(TrackSelectionOverride selection) {
-        return player.getSubtitleLiveOutput(selection);
-    }
-
-    @Override
-    public Runnable observeSubtitleText(TrackSelectionOverride selection, Consumer<String> listener) {
-        return player.observeSubtitleText(selection, listener);
+    public boolean supportsBitmapSubtitleOutput() {
+        return player.supportsBitmapSubtitleOutput();
     }
 
     @Override
@@ -329,6 +322,11 @@ public class MpvPlayerEngine implements PlayerEngine, Player.Listener {
     @Override
     public Uri getExternalSubtitleUri(TrackSelectionOverride selection) {
         return player.getExternalSubtitleUri(selection);
+    }
+
+    @Override
+    public int getMatroskaSubtitleTrackNumber(TrackSelectionOverride selection) {
+        return player.getCurrentMatroskaSubtitleTrackNumber(selection);
     }
 
     @Override

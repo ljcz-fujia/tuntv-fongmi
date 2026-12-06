@@ -1,7 +1,7 @@
 <resources xmlns:xliff="http://schemas.android.com/apk/res-auto">
 
     <!-- App -->
-    <string name="app_name">TV</string>
+    <string name="app_name">TunTV</string>
 
     <!-- Live -->
     <string name="live_pass">Pass</string>
@@ -61,6 +61,7 @@
     <string name="play_backward_hint">Reverse play switched</string>
     <string name="play_switch_flag">Switching flag to <xliff:g name="name">%s</xliff:g></string>
     <string name="play_switch_site">Switching site to <xliff:g name="name">%s</xliff:g></string>
+    <string name="play_switch_parse">Switching parse to <xliff:g name="name">%s</xliff:g></string>
 
     <!-- Playback Setting -->
     <string name="setting_tab_offset">Offset</string>
@@ -344,6 +345,8 @@
     <string name="player_render">Video output</string>
     <string name="player_background">Background play</string>
     <string name="player_audio_pass_through">Audio passthrough</string>
+    <string name="player_audio_decode">Audio software decode</string>
+    <string name="player_video_decode">Video software decode</string>
     <string name="player_dolby_vision_output">Dolby Vision</string>
     <string name="player_aac_track">Prefer aac track</string>
     <string name="player_adblock">Remove ads</string>
@@ -660,6 +663,7 @@
     <string name="translation_disabled">Off</string>
     <string name="translation_enabled">On</string>
     <string name="translation_needs_setup">Setup required</string>
+    <string name="translation_sort_active">↑ ↓ Move · OK Save · Back Cancel</string>
     <string name="translation_sorting">Moving</string>
     <string name="translation_auto_sort">Sort</string>
     <string name="translation_auto_sort_done">Services sorted by response time.</string>

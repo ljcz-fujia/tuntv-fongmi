@@ -95,8 +95,7 @@ final class VodPreloader {
         Result result = preload.result();
         long positionMs = startPositionMs(result);
         if (preload.startPositionMs() == positionMs) return;
-        if (host.updatePreloadedStartPosition(preload.request(), positionMs)) state.completePreload(result, positionMs);
-        else prepare(preload.request(), result, positionMs);
+        prepare(preload.request(), result, positionMs);
     }
 
     void onError(VodPlayRequest request) {

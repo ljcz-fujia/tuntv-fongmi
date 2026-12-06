@@ -9,11 +9,11 @@ import androidx.media3.common.DolbyVisionOutputPolicy;
 import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PriorityTaskManager;
+import androidx.media3.common.Timeline;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.common.util.Consumer;
-import androidx.media3.common.util.NullableType;
 import androidx.media3.decoder.ffmpeg.FfmpegMotionInterpolationController;
 import androidx.media3.exoplayer.DecoderManager;
 import androidx.media3.exoplayer.DecoderMode;
@@ -29,8 +29,9 @@ import androidx.media3.exoplayer.text.SecondaryTextOutput;
 import androidx.media3.exoplayer.text.SubtitleTranscriptSession;
 import androidx.media3.exoplayer.trackselection.DecodeTrackSelector;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
-import androidx.media3.exoplayer.trackselection.PreloadAudioTrackSelection;
+import androidx.media3.exoplayer.trackselection.ExoTrackSelection;
 import androidx.media3.exoplayer.trackselection.SecondaryTextTrackSelector;
+import androidx.media3.exoplayer.trackselection.TrackSelectionUtil;
 import androidx.media3.exoplayer.trackselection.TrackSelector;
 
 import com.fongmi.android.tv.App;
@@ -44,11 +45,10 @@ import com.fongmi.android.tv.setting.PlayerSetting;
 import com.fongmi.android.tv.setting.PreloadSetting;
 import com.fongmi.android.tv.setting.SubtitleSetting;
 
-import com.google.common.base.Function;
-
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 final class ExoPlayerSession {
 
@@ -62,10 +62,11 @@ final class ExoPlayerSession {
     private final DecoderManager decoderManager;
     private final LibassSubtitleController libassSubtitleController;
     private final LibassPlaybackSession libassPlaybackSession;
+    private final SecondaryTextOutput secondaryTextOutput;
     private final SubtitleTranscriptSession subtitleTranscriptSession;
     private final DefaultPreloadManager preloadManager;
-    private final PreloadAudioTrackSelection preloadAudioSelection = new PreloadAudioTrackSelection();
-    private final List<DecodeTrackSelector> trackSelectors = new ArrayList<>(2);
+    private final AtomicReference<AudioPreloadPreference> preloadAudioPreference = new AtomicReference<>();
+    private final List<EpisodeTrackSelector> trackSelectors = new ArrayList<>(2);
     private boolean audioPassThrough;
     private @DolbyVisionOutputPolicy.Mode int dolbyVisionOutputPolicy;
     private final boolean decoderPrewarmingEnabled;
@@ -86,7 +87,7 @@ final class ExoPlayerSession {
         this.decoderManager = new DecoderManager(audioMode, videoMode);
         TrackSelector.Factory decodeTrackSelectorFactory = context -> createTrackSelector();
         SecondaryTextTrackSelector.Factory secondaryTextTrackSelectorFactory = new SecondaryTextTrackSelector.Factory(decodeTrackSelectorFactory);
-        SecondaryTextOutput secondaryTextOutput = new SecondaryTextOutput();
+        this.secondaryTextOutput = new SecondaryTextOutput();
         this.libassPlaybackSession = createLibassPlaybackSession();
         this.subtitleTranscriptSession = new SubtitleTranscriptSession();
         this.subtitleTranscriptSession.setLoader(new SubtitleFileContent());
@@ -119,6 +120,10 @@ final class ExoPlayerSession {
 
     SubtitleTranscriptSession subtitleTranscriptSession() {
         return subtitleTranscriptSession;
+    }
+
+    SecondaryTextOutput secondaryTextOutput() {
+        return secondaryTextOutput;
     }
 
     LibassSubtitleController libassSubtitleController() {
@@ -157,7 +162,7 @@ final class ExoPlayerSession {
     }
 
     private DecodeTrackSelector createTrackSelector() {
-        DecodeTrackSelector selector = preloadAudioSelection.createTrackSelector(App.get());
+        EpisodeTrackSelector selector = new EpisodeTrackSelector();
         decoderManager.registerTrackSelector(selector);
         ExoUtil.configureTrackSelector(selector);
         trackSelectors.add(selector);
@@ -185,7 +190,7 @@ final class ExoPlayerSession {
     void preload(MediaItem mediaItem, long startPositionMs, Consumer<MediaSource> onReady, Runnable onError) {
         PreloadRequest request = new PreloadRequest(mediaItem, Math.max(0, startPositionMs), onReady, onError);
         clearPreload();
-        preloadAudioSelection.set(mediaItem, findAudioPreference(mediaItem));
+        preloadAudioPreference.set(findAudioPreference(mediaItem));
         preloadRequest = request;
         libassPlaybackSession.setPreloadMediaItem(mediaItem);
         subtitleTranscriptSession.setPreloadMediaItem(mediaItem);
@@ -195,17 +200,19 @@ final class ExoPlayerSession {
 
     void updatePreloadAudioPreference() {
         PreloadRequest request = preloadRequest;
-        if (request != null) preloadAudioSelection.update(request.mediaItem(), findAudioPreference(request.mediaItem()));
+        if (request == null) return;
+        preloadAudioPreference.set(findAudioPreference(request.mediaItem()));
+        for (EpisodeTrackSelector selector : trackSelectors) selector.invalidateEpisodeSelection();
     }
 
     @Nullable
-    private Function<Tracks, @NullableType TrackSelectionOverride> findAudioPreference(MediaItem mediaItem) {
+    private AudioPreloadPreference findAudioPreference(MediaItem mediaItem) {
         Track track = Track.find(mediaItem.mediaId).stream().filter(item -> item.getType() == C.TRACK_TYPE_AUDIO && !item.isSecondary()).findFirst().orElse(null);
-        return track == null ? null : tracks -> TrackUtil.findRestorationOverride(tracks, track);
+        return track == null ? null : new AudioPreloadPreference(mediaItem.requestMetadata, track);
     }
 
     @Nullable
-    private MediaSource usePreloadedMediaSource(MediaItem mediaItem) {
+    MediaSource usePreloadedMediaSource(MediaItem mediaItem) {
         PreloadRequest request = preloadRequest;
         if (request != null && mediaItem.equals(request.mediaItem())) return preloadManager.getMediaSource(request.mediaItem());
         clearPreload();
@@ -213,7 +220,6 @@ final class ExoPlayerSession {
     }
 
     MediaSource createMediaSource(MediaItem mediaItem) {
-        preloadAudioSelection.clear();
         MediaSource preloaded = usePreloadedMediaSource(mediaItem);
         return preloaded != null ? preloaded
                 : ExoMediaSourceFactory.supplier(libassPlaybackSession, subtitleTranscriptSession)
@@ -221,11 +227,6 @@ final class ExoPlayerSession {
     }
 
     void clearPreload() {
-        preloadAudioSelection.clear();
-        detachPreload();
-    }
-
-    void detachPreload() {
         PreloadRequest request = preloadRequest;
         subtitleTranscriptSession.setPreloadMediaItem(null);
         libassPlaybackSession.setPreloadMediaItem(null);
@@ -234,8 +235,15 @@ final class ExoPlayerSession {
         preloadManager.remove(request.mediaItem());
     }
 
+    void clearPreloadAudioPreference() {
+        preloadAudioPreference.set(null);
+    }
+
     void onTrackRestoreRequested() {
-        preloadAudioSelection.onTrackParametersRestored(player);
+        AudioPreloadPreference preference = preloadAudioPreference.get();
+        if (preference != null && preference.matches(player.getCurrentMediaItem())) {
+            player.createMessage((type, payload) -> preloadAudioPreference.compareAndSet(preference, null)).send();
+        }
     }
 
     void release() {
@@ -295,6 +303,41 @@ final class ExoPlayerSession {
             Log.w(TAG, "Preload failed", exception);
             clearPreload();
             request.onError().run();
+        }
+    }
+
+    private final class EpisodeTrackSelector extends DecodeTrackSelector {
+
+        EpisodeTrackSelector() {
+            super(App.get());
+        }
+
+        void invalidateEpisodeSelection() {
+            invalidate(null);
+        }
+
+        @Override
+        protected Parameters resolveParametersForSelection(MappedTrackInfo mappedTrackInfo, MediaSource.MediaPeriodId periodId, Timeline timeline, Parameters parameters) {
+            AudioPreloadPreference preference = preloadAudioPreference.get();
+            if (preference == null || !preference.matches(getMediaItem(periodId, timeline))) return parameters;
+            Tracks tracks = TrackSelectionUtil.buildTracks(mappedTrackInfo, new ExoTrackSelection[mappedTrackInfo.getRendererCount()]);
+            TrackSelectionOverride override = TrackUtil.findRestorationOverride(tracks, preference.track());
+            return override == null ? parameters : parameters.buildUpon().setOverrideForType(override).build();
+        }
+
+        @Nullable
+        private MediaItem getMediaItem(MediaSource.MediaPeriodId periodId, Timeline timeline) {
+            int index = timeline.getIndexOfPeriod(periodId.periodUid);
+            if (index == C.INDEX_UNSET) return null;
+            int windowIndex = timeline.getPeriod(index, new Timeline.Period()).windowIndex;
+            return timeline.getWindow(windowIndex, new Timeline.Window()).mediaItem;
+        }
+    }
+
+    private record AudioPreloadPreference(MediaItem.RequestMetadata requestMetadata, Track track) {
+
+        boolean matches(@Nullable MediaItem mediaItem) {
+            return mediaItem != null && mediaItem.requestMetadata == requestMetadata;
         }
     }
 

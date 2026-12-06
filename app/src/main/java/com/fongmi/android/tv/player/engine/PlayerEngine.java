@@ -17,7 +17,6 @@ import androidx.media3.common.text.SubtitleOffsets;
 import androidx.media3.common.text.SubtitleSelectionState;
 import androidx.media3.common.util.Consumer;
 import androidx.media3.common.util.NullableType;
-import androidx.media3.exoplayer.text.SubtitleTrackInfo;
 import androidx.media3.ui.PlayerView;
 
 import com.fongmi.android.tv.R;
@@ -169,22 +168,25 @@ public interface PlayerEngine {
 
     void restoreSecondarySubtitleSelection(@Nullable TrackSelectionOverride selection);
 
-    @Nullable
-    default SubtitleTrackInfo getSubtitleTrackInfo(TrackSelectionOverride selection) {
-        return null;
+    default boolean supportsCurrentSubtitleText(TrackSelectionOverride selection) {
+        return supportsSubtitleTranscript();
     }
 
-    default SubtitleTrackInfo.LiveOutput getSubtitleLiveOutput(TrackSelectionOverride selection) {
-        return SubtitleTrackInfo.LiveOutput.NONE;
+    default String getCurrentSubtitleText(TrackSelectionOverride selection) {
+        return "";
     }
 
-    Runnable observeSubtitleText(TrackSelectionOverride selection, Consumer<String> listener);
+    boolean supportsBitmapSubtitleOutput();
 
     Runnable observeBitmapSubtitleOutput(TrackSelectionOverride selection, Consumer<CueGroup> listener);
 
     @Nullable
     default Uri getExternalSubtitleUri(TrackSelectionOverride selection) {
         return null;
+    }
+
+    default int getMatroskaSubtitleTrackNumber(TrackSelectionOverride selection) {
+        return C.INDEX_UNSET;
     }
 
     default boolean canAddTranslatedSubtitle() {

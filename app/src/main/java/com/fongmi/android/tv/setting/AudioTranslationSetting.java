@@ -94,9 +94,18 @@ public final class AudioTranslationSetting {
     private AudioTranslationSetting() {
     }
 
+    @Nullable
+    public static AudioTranslationService getPreferredService(boolean canPrefetch, boolean canRealtime) {
+        return readyServices(canPrefetch, canRealtime).findFirst().orElse(null);
+    }
+
     public static List<AudioTranslationService> getReadyServices(boolean canPrefetch, boolean canRealtime) {
-        if (!canPrefetch && !canRealtime) return List.of();
-        return options().filter(option -> option.canTranslate(canPrefetch, canRealtime)).map(ServiceOption::service).toList();
+        return readyServices(canPrefetch, canRealtime).toList();
+    }
+
+    private static Stream<AudioTranslationService> readyServices(boolean canPrefetch, boolean canRealtime) {
+        if (!canPrefetch && !canRealtime) return Stream.empty();
+        return options().filter(option -> option.canTranslate(canPrefetch, canRealtime)).map(ServiceOption::service);
     }
 
     public static boolean isEnabled(AudioTranslationService service) {
@@ -128,8 +137,7 @@ public final class AudioTranslationSetting {
     private static Stream<ServiceOption> options() {
         SharedPreferences values = preferences();
         CustomTranslationSetting custom = CustomTranslationSetting.current();
-        List<String> priority = custom.priority(Mode.AUDIO, values.getString(PRIORITY, ""));
-        return TranslationServiceOrder.orderedServices(priority, AudioTranslationService.values(), AudioTranslationService::find, service -> service.label)
+        return TranslationServiceOrder.visibleServices(custom, Mode.AUDIO, values.getString(PRIORITY, ""), AudioTranslationService.values(), AudioTranslationService::find, service -> service.label)
                 .map(service -> resolveOption(values, service, custom, null));
     }
 
@@ -198,7 +206,9 @@ public final class AudioTranslationSetting {
 
     @Nullable
     public static AudioTranslationService.Selection select(AudioTranslationService service, String sourceLanguage) {
-        ServiceOption option = getOption(service);
+        CustomTranslationSetting custom = CustomTranslationSetting.current();
+        if (!custom.allowsService(Mode.AUDIO, service.name())) return null;
+        ServiceOption option = resolveOption(preferences(), service, custom, null);
         return option.isReady() ? option.selection(sourceLanguage) : null;
     }
 

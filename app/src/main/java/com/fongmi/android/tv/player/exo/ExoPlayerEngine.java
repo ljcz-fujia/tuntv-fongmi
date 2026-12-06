@@ -17,7 +17,6 @@ import androidx.media3.common.Player;
 import androidx.media3.common.PriorityTaskManager;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
-import androidx.media3.common.audio.BufferedPlaybackPcmCapture;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.common.text.SubtitleContent;
 import androidx.media3.common.text.SubtitleOffsets;
@@ -34,7 +33,7 @@ import androidx.media3.exoplayer.iso.IsoNavigationPlayerController;
 import androidx.media3.exoplayer.source.EndTrimMediaSource;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.preload.PreloadedMediaItemQueue;
-import androidx.media3.exoplayer.text.SubtitleTrackInfo;
+import androidx.media3.exoplayer.text.SecondaryTextOutput;
 import androidx.media3.exoplayer.util.EventLogger;
 import androidx.media3.ui.PlayerView;
 
@@ -42,6 +41,7 @@ import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.bean.Sub;
 import com.fongmi.android.tv.player.audio.AudioSubtitleTranslation;
+import com.fongmi.android.tv.player.audio.PlaybackPcmTap;
 import com.fongmi.android.tv.player.audio.RealtimeAudioTranslation;
 import com.fongmi.android.tv.player.effect.PlayerEffect;
 import com.fongmi.android.tv.player.engine.PlayerEngine;
@@ -89,7 +89,7 @@ public class ExoPlayerEngine implements PlayerEngine, AnalyticsListener {
         this.player = session.player();
         this.preloadQueue = new PreloadedMediaItemQueue(player);
         this.translationTap.bindToPlayer(player);
-        this.audioTranslation = new AudioSubtitleTranslation(player, new BufferedPlaybackPcmCapture(translationTap), translationSocket, this::getAudioTranslationOutputError);
+        this.audioTranslation = new AudioSubtitleTranslation(player, new PlaybackPcmTap(translationTap), translationSocket, this::getAudioTranslationOutputError);
         this.navigation = new IsoNavigationPlayerController(player);
         this.subtitles = new ExoSubtitleController(session, navigation.getPlayer());
         this.navigation.getPlayer().addListener(listener);
@@ -275,6 +275,7 @@ public class ExoPlayerEngine implements PlayerEngine, AnalyticsListener {
     @Override
     public boolean setMediaItem(PlaySpec spec, long startPositionMs) {
         cancelPendingSubtitleSelection();
+        session.clearPreloadAudioPreference();
         clearPreloadQueue();
         MediaItem item = MediaItemFactory.from(spec);
         MediaSource source = navigation.prepareMediaSource(App.get(),
@@ -288,25 +289,39 @@ public class ExoPlayerEngine implements PlayerEngine, AnalyticsListener {
         return true;
     }
 
-    @Nullable
     @Override
-    public SubtitleTrackInfo getSubtitleTrackInfo(TrackSelectionOverride selection) {
-        return session.libassSubtitleController().getSubtitleTrackInfo(selection, session.subtitleTranscriptSession());
+    public boolean supportsCurrentSubtitleText(TrackSelectionOverride selection) {
+        return session.libassSubtitleController().supportsCurrentSubtitleText(selection, session.subtitleTranscriptSession());
     }
 
     @Override
-    public SubtitleTrackInfo.LiveOutput getSubtitleLiveOutput(TrackSelectionOverride selection) {
-        return session.libassSubtitleController().getSubtitleLiveOutput(selection, session.subtitleTranscriptSession());
+    public String getCurrentSubtitleText(TrackSelectionOverride selection) {
+        return session.libassSubtitleController().getCurrentSubtitleText(selection, session.subtitleTranscriptSession());
     }
 
     @Override
-    public Runnable observeSubtitleText(TrackSelectionOverride selection, Consumer<String> listener) {
-        return session.libassSubtitleController().observeSubtitleText(selection, session.subtitleTranscriptSession(), listener);
+    public boolean supportsBitmapSubtitleOutput() {
+        return true;
     }
 
     @Override
     public Runnable observeBitmapSubtitleOutput(TrackSelectionOverride selection, Consumer<CueGroup> listener) {
-        return session.libassSubtitleController().observeBitmapSubtitleOutput(selection, listener);
+        if (getSubtitleSelectionState().isActiveSecondary(selection)) {
+            SecondaryTextOutput output = session.secondaryTextOutput();
+            SecondaryTextOutput.Listener observer = listener::accept;
+            output.addListener(observer);
+            return () -> output.removeListener(observer);
+        }
+        ExoPlayer player = session.player();
+        Player.Listener observer = new Player.Listener() {
+            @Override
+            public void onCues(@NonNull CueGroup cueGroup) {
+                listener.accept(cueGroup);
+            }
+        };
+        player.addListener(observer);
+        listener.accept(player.getCurrentCues());
+        return () -> player.removeListener(observer);
     }
 
     @Nullable
@@ -315,6 +330,11 @@ public class ExoPlayerEngine implements PlayerEngine, AnalyticsListener {
         Format format = selection.mediaTrackGroup.getFormat(selection.trackIndices.get(0));
         MediaItem.SubtitleConfiguration source = session.subtitleTranscriptSession().getExternalSubtitle(format);
         return source == null ? null : source.uri;
+    }
+
+    @Override
+    public int getMatroskaSubtitleTrackNumber(TrackSelectionOverride selection) {
+        return session.libassSubtitleController().getMatroskaSubtitleTrackNumber(selection, session.subtitleTranscriptSession());
     }
 
     @Override
@@ -391,10 +411,6 @@ public class ExoPlayerEngine implements PlayerEngine, AnalyticsListener {
         return preloadQueue.seekToNext();
     }
 
-    public boolean updatePreloadedStartPosition(long positionMs) {
-        return preloadQueue.setDefaultPositionMs(positionMs);
-    }
-
     @Override
     @Nullable
     public PlaySpec consumePreload(MediaItem item) {
@@ -404,7 +420,7 @@ public class ExoPlayerEngine implements PlayerEngine, AnalyticsListener {
         cancelPendingSubtitleSelection();
         endingSource = consumed;
         preloadSpec = null;
-        session.detachPreload();
+        session.clearPreload();
         prepareForNewMedia();
         effect.applyAudioEffect();
         preload.start(player, item);

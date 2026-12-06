@@ -3,6 +3,7 @@ package com.fongmi.android.tv.player.exo;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.media3.common.C;
+import androidx.media3.common.HlsAdTimeline;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.util.LocalClearKeyLicense;
@@ -17,6 +18,8 @@ import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
 import androidx.media3.datasource.cache.SimpleCache;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider;
+import androidx.media3.exoplayer.hls.HlsManifest;
+import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.libass.LibassPlaybackSession;
 import androidx.media3.exoplayer.source.ConcatenatingMediaSource2;
 import androidx.media3.exoplayer.source.ContentTypeResolvingMediaSource;
@@ -201,7 +204,8 @@ public class ExoMediaSourceFactory implements MediaSource.Factory {
         return new ContentTypeResolvingMediaSource.Factory(factory, dataSourceFactory);
     }
 
-    public static MediaSource.Factory createAudioClipSourceFactory(DataSource.Factory dataSource) {
+    public static MediaSource.Factory createAudioClipSourceFactory(DataSource.Factory dataSource, @Nullable HlsManifest snapshot, @Nullable HlsAdTimeline adTimeline) {
+        if (snapshot != null || adTimeline != null) return new HlsMediaSource.Factory(dataSource).forPlaybackTimeline(snapshot, adTimeline);
         return new ContentTypeResolvingMediaSource.Factory(new DefaultMediaSourceFactory(dataSource, createDefaultExtractorsFactory()), dataSource);
     }
 

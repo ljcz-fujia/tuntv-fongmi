@@ -30,7 +30,7 @@ final class GeminiAudioTranscription {
     }
 
     static Request request(String key, File audio) throws IOException {
-        String type = audio.getName().endsWith(".wav") ? "audio/wav" : "audio/m4a";
+        String type = audio.getName().endsWith(".wav") ? "audio/wav" : "audio/mp4";
         String data = Base64.getEncoder().encodeToString(Files.readAllBytes(audio.toPath()));
         Map<String, ?> config = Map.of("transcription_config", Map.of("mode", Map.of("type", "verbatim", "timestamp_granularities", List.of("word"))));
         Map<String, ?> body = Map.of("model", "gemini-3.5-transcribe", "input", List.of(Map.of("type", "audio", "data", data, "mime_type", type)),
@@ -59,40 +59,24 @@ final class GeminiAudioTranscription {
     private static List<Caption> readText(JsonObject part, long clipStartMs, long clipEndMs) throws IOException {
         String transcript = text(part, "text").strip();
         if (transcript.isEmpty()) return List.of();
-        List<Word> words = readWords(array(part, "annotations"), clipStartMs);
-        List<Word> clipped = clipWords(words, clipEndMs);
-        if (clipped.isEmpty()) return List.of();
-        if (clipped.size() != words.size()) transcript = AudioTranscriptWords.textBefore(transcript, words, clipEndMs);
-        if (transcript.isEmpty()) return List.of();
-        Caption segment = new Caption(clipped.get(0).startMs(), clipped.get(clipped.size() - 1).endMs(), transcript);
-        return AudioTranscriptWords.split(segment, clipped);
-    }
-
-    private static List<Word> readWords(JsonArray annotations, long clipStartMs) throws IOException {
         List<Word> words = new ArrayList<>();
+        long durationMs = clipEndMs - clipStartMs;
         long startMs = -1;
         long endMs = -1;
-        for (JsonElement item : annotations) {
+        for (JsonElement item : array(part, "annotations")) {
             JsonObject annotation = item.getAsJsonObject();
             if (!"word_info".equals(text(annotation, "type"))) continue;
             long start = offset(annotation, "start_offset");
             long end = offset(annotation, "end_offset");
             if (start < 0 || end < start || start < startMs || end < endMs) throw new IOException("Invalid Gemini word time range");
-            words.add(new Word(clipStartMs + start, clipStartMs + end, text(annotation, "text")));
             startMs = start;
             endMs = end;
+            if (start < durationMs) words.add(new Word(clipStartMs + start, clipStartMs + Math.min(end, durationMs), text(annotation, "text")));
         }
-        if (words.isEmpty()) throw new IOException("Missing Gemini word timestamps");
-        return words;
-    }
-
-    private static List<Word> clipWords(List<Word> words, long endMs) {
-        List<Word> clipped = new ArrayList<>(words.size());
-        for (Word word : words) {
-            if (word.startMs() >= endMs) break;
-            clipped.add(word.endMs() <= endMs ? word : new Word(word.startMs(), endMs, word.text()));
-        }
-        return clipped;
+        if (startMs < 0) throw new IOException("Missing Gemini word timestamps");
+        if (words.isEmpty()) return List.of();
+        Caption segment = new Caption(words.get(0).startMs(), words.get(words.size() - 1).endMs(), transcript);
+        return AudioTranscriptWords.split(segment, words);
     }
 
     private static long offset(JsonObject object, String name) {
